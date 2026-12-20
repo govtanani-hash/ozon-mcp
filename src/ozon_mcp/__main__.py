@@ -1,29 +1,50 @@
-"""ozon-mcp CLI entry point."""
+
+"""ozon-mcp remote HTTP entry point."""
 
 from __future__ import annotations
 
 import argparse
+import hmac
+import os
 import sys
+
+import uvicorn
+from starlette.responses import JSONResponse
 
 from ozon_mcp import __version__
 from ozon_mcp.server import create_server
 
 
+class BearerAuthMiddleware:
+    """Protect the remote MCP endpoint with a bearer token."""
+
+    def __init__(self, app, token: str):
+        self.app = app
+        self.expected = f"Bearer {token}".encode()
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        headers = dict(scope.get("headers", []))
+        supplied = headers.get(b"authorization", b"")
+
+        if not hmac.compare_digest(supplied, self.expected):
+            response = JSONResponse(
+                {"error": "Unauthorized"},
+                status_code=401,
+            )
+            await response(scope, receive, send)
+            return
+
+        await self.app(scope, receive, send)
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ozon-mcp",
-        description=(
-            "MCP server for the Ozon Seller and Performance APIs. "
-            "Speaks the MCP stdio protocol — point any MCP-compatible "
-            "client at this command to expose 15 tools and 13 curated "
-            "workflows. With no flags, reads OZON_* credentials from "
-            "the environment and starts the server on stdio."
-        ),
-        epilog=(
-            "Configure your client (Claude Desktop, Claude Code, "
-            "Cursor, Cline, Continue, ...) to launch this command — "
-            "see README.md for per-client snippets."
-        ),
+        description="Remote Ozon MCP server using Streamable HTTP.",
     )
     parser.add_argument(
         "--version",
@@ -34,20 +55,27 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """CLI entry point.
-
-    Parses ``--version`` / ``--help`` then drops into the FastMCP stdio
-    loop. Anything beyond those two flags is rejected with a clean
-    usage message — so ``uv run ozon-mcp --help`` is a safe smoke test
-    that does NOT launch the server.
-    """
     parser = _build_parser()
-    args = parser.parse_args(argv if argv is not None else sys.argv[1:])
-    # ``args`` carries no positional/flag info we use — argparse already
-    # handled --version/--help and exited. Accessing it keeps mypy happy.
-    _ = args
+    parser.parse_args(argv if argv is not None else sys.argv[1:])
+
+    token = os.environ.get("MCP_API_KEY")
+    if not token:
+        raise RuntimeError("MCP_API_KEY environment variable is required")
+
     server = create_server()
-    server.run(transport="stdio")
+    app = BearerAuthMiddleware(
+        server.streamable_http_app(),
+        token,
+    )
+
+    port = int(os.environ.get("PORT", "10000"))
+
+    uvicorn.run(
+        app,
+        host="0.0.0.0",
+        port=port,
+        log_level="info",
+    )
 
 
 if __name__ == "__main__":
