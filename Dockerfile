@@ -9,10 +9,10 @@ COPY --from=ghcr.io/astral-sh/uv:0.4.30 /uv /usr/local/bin/uv
 WORKDIR /app
 
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --frozen --no-install-project --no-dev
+RUN uv sync --no-install-project --no-dev
 
 COPY src ./src
-RUN uv sync --frozen --no-dev
+RUN uv sync --no-dev
 
 RUN uv pip install --python /app/.venv/bin/python "uvicorn>=0.30,<1"
 
