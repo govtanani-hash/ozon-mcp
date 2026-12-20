@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 
 import structlog
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 
 from ozon_mcp import __version__
 from ozon_mcp.config import Config
@@ -132,6 +133,13 @@ def create_server(config: Config | None = None) -> FastMCP:
             "for full JSON Schema + rate limits + quirks + examples on any method."
         ),
         lifespan=lifespan,
+        transport_security=TransportSecuritySettings(
+            allowed_hosts=[
+                "ozon-mcp-koke.onrender.com",
+                "ozon-mcp-koke.onrender.com:*",
+            ],
+            allowed_origins=[],
+        ),
     )
     register_all(
         mcp,
