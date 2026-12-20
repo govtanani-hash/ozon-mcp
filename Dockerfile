@@ -32,4 +32,4 @@ ENV PATH="/app/.venv/bin:$PATH" \
 
 USER mcp
 
-ENTRYPOINT ["ozon-mcp"]
+CMD ["python", "-m", "ozon_mcp.http"]
